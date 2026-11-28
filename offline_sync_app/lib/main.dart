@@ -622,43 +622,10 @@ class IncidentHome extends StatelessWidget {
   };
 
   Future<void> _configureServer(BuildContext context, String currentUrl) async {
-    final controller = TextEditingController(text: currentUrl);
     final updated = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Servidor API REST'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'URL base (ej. http://10.0.2.2:8005)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Usa http://10.0.2.2:8005 en emulador Android o http://<IP-LAN>:8005 en teléfono físico.',
-              style: TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
+      builder: (_) => ServerConfigDialog(initialUrl: currentUrl),
     );
-    controller.dispose();
     if (updated != null && updated.isNotEmpty && context.mounted) {
       context.read<IncidentBloc>().add(UpdateServerUrl(updated));
     }
@@ -730,244 +697,350 @@ class IncidentHome extends StatelessWidget {
   }
 
   Future<void> _createOrEdit(BuildContext context, [Incident? existing]) async {
-    final formKey = GlobalKey<FormState>();
-    final title = TextEditingController(text: existing?.title ?? '');
-    final description = TextEditingController(
-      text: existing?.description ?? '',
-    );
-    var category = existing?.category ?? 'Infraestructura';
-    var photoPath = existing?.photoPath;
-    var latitude = existing?.latitude;
-    var longitude = existing?.longitude;
-    var clearPhoto = false;
-    var clearLocation = false;
-    String? attachmentError;
-
-    final result = await showDialog<bool>(
+    final result = await showDialog<IncidentFormResult>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text(existing == null ? 'Nuevo reporte' : 'Editar reporte'),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: title,
-                    decoration: const InputDecoration(labelText: 'Título'),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'Obligatorio' : null,
-                  ),
-                  TextFormField(
-                    controller: description,
-                    decoration: const InputDecoration(labelText: 'Descripción'),
-                    maxLines: 3,
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'Obligatorio' : null,
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue: category,
-                    decoration: const InputDecoration(labelText: 'Categoría'),
-                    items:
-                        const [
-                              'Infraestructura',
-                              'Seguridad',
-                              'Limpieza',
-                              'Otro',
-                            ]
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                    onChanged: (v) => setState(() => category = v ?? category),
-                  ),
-                  const SizedBox(height: 12),
-                  if (photoPath != null &&
-                      !clearPhoto &&
-                      File(photoPath!).existsSync())
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Image.file(
-                        File(photoPath!),
-                        height: 100,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          try {
-                            final image = await ImagePicker().pickImage(
-                              source: ImageSource.camera,
-                              imageQuality: 80,
-                            );
-                            if (image != null) {
-                              setState(() {
-                                photoPath = image.path;
-                                clearPhoto = false;
-                                attachmentError = null;
-                              });
-                            }
-                          } catch (_) {
-                            setState(
-                              () => attachmentError = 'No se pudo acceder a la cámara del dispositivo.',
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.camera_alt_outlined),
-                        label: const Text('Cámara'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          try {
-                            final image = await ImagePicker().pickImage(
-                              source: ImageSource.gallery,
-                              imageQuality: 80,
-                            );
-                            if (image != null) {
-                              setState(() {
-                                photoPath = image.path;
-                                clearPhoto = false;
-                                attachmentError = null;
-                              });
-                            }
-                          } catch (_) {
-                            setState(
-                              () => attachmentError = 'No se pudo acceder a la galería de imágenes.',
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.photo_outlined),
-                        label: const Text('Galería'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          try {
-                            final enabled =
-                                await Geolocator.isLocationServiceEnabled();
-                            if (!enabled) {
-                              setState(
-                                () => attachmentError = 'Activa el servicio de GPS para adjuntar coordenadas.',
-                              );
-                              return;
-                            }
-                            var permission = await Geolocator.checkPermission();
-                            if (permission == LocationPermission.denied) {
-                              permission = await Geolocator.requestPermission();
-                            }
-                            if (permission == LocationPermission.denied ||
-                                permission ==
-                                    LocationPermission.deniedForever) {
-                              setState(
-                                () => attachmentError = 'Permiso de ubicación denegado; puedes guardar el reporte sin GPS.',
-                              );
-                              return;
-                            }
-                            final position =
-                                await Geolocator.getCurrentPosition(
-                                  locationSettings: const LocationSettings(
-                                    timeLimit: Duration(seconds: 10),
-                                  ),
-                                );
-                            setState(() {
-                              latitude = position.latitude;
-                              longitude = position.longitude;
-                              clearLocation = false;
-                              attachmentError = null;
-                            });
-                          } catch (_) {
-                            setState(
-                              () => attachmentError = 'Señal GPS no disponible; puedes continuar sin coordenadas.',
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.my_location),
-                        label: Text(
-                          latitude == null ? 'Ubicación GPS' : 'GPS listo',
-                        ),
-                      ),
-                      if (photoPath != null && !clearPhoto)
-                        IconButton(
-                          tooltip: 'Quitar foto',
-                          onPressed: () => setState(() {
-                            photoPath = null;
-                            clearPhoto = true;
-                          }),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      if (latitude != null && !clearLocation)
-                        IconButton(
-                          tooltip: 'Quitar GPS',
-                          onPressed: () => setState(() {
-                            latitude = null;
-                            longitude = null;
-                            clearLocation = true;
-                          }),
-                          icon: const Icon(Icons.location_off_outlined),
-                        ),
-                    ],
-                  ),
-                  if (latitude != null && !clearLocation)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Coordenadas: ${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}',
-                      ),
-                    ),
-                  if (attachmentError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        attachmentError!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => IncidentFormDialog(existing: existing),
     );
 
-    if (result == true && context.mounted) {
+    if (result != null && context.mounted) {
       context.read<IncidentBloc>().add(
         SaveIncident(
-          title.text,
-          description.text,
-          category,
+          result.title,
+          result.description,
+          result.category,
           id: existing?.id,
-          photoPath: photoPath,
-          latitude: latitude,
-          longitude: longitude,
-          clearPhoto: clearPhoto,
-          clearLocation: clearLocation,
+          photoPath: result.photoPath,
+          latitude: result.latitude,
+          longitude: result.longitude,
+          clearPhoto: result.clearPhoto,
+          clearLocation: result.clearLocation,
         ),
       );
     }
-    title.dispose();
-    description.dispose();
+  }
+}
+
+typedef IncidentFormResult = ({
+  String title,
+  String description,
+  String category,
+  String? photoPath,
+  double? latitude,
+  double? longitude,
+  bool clearPhoto,
+  bool clearLocation,
+});
+
+class ServerConfigDialog extends StatefulWidget {
+  const ServerConfigDialog({super.key, required this.initialUrl});
+
+  final String initialUrl;
+
+  @override
+  State<ServerConfigDialog> createState() => _ServerConfigDialogState();
+}
+
+class _ServerConfigDialogState extends State<ServerConfigDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialUrl,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Servidor API REST'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            decoration: const InputDecoration(
+              labelText: 'URL base (ej. http://10.0.2.2:8005)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Usa http://10.0.2.2:8005 en emulador Android o http://<IP-LAN>:8005 en teléfono físico.',
+            style: TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class IncidentFormDialog extends StatefulWidget {
+  const IncidentFormDialog({
+    super.key,
+    this.existing,
+    this.pickImagePath,
+    this.fetchLocation,
+  });
+
+  final Incident? existing;
+  final Future<String?> Function(ImageSource source)? pickImagePath;
+  final Future<({double latitude, double longitude})?> Function()?
+  fetchLocation;
+
+  @override
+  State<IncidentFormDialog> createState() => _IncidentFormDialogState();
+}
+
+class _IncidentFormDialogState extends State<IncidentFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleCtrl = TextEditingController(
+    text: widget.existing?.title ?? '',
+  );
+  late final TextEditingController _descriptionCtrl = TextEditingController(
+    text: widget.existing?.description ?? '',
+  );
+  late String _category = widget.existing?.category ?? 'Infraestructura';
+  late String? _photoPath = widget.existing?.photoPath;
+  late double? _latitude = widget.existing?.latitude;
+  late double? _longitude = widget.existing?.longitude;
+  bool _clearPhoto = false;
+  bool _clearLocation = false;
+  String? _attachmentError;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descriptionCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final path = widget.pickImagePath != null
+          ? await widget.pickImagePath!(source)
+          : (await ImagePicker().pickImage(
+              source: source,
+              imageQuality: 80,
+            ))?.path;
+      if (!mounted) return;
+      if (path != null) {
+        setState(() {
+          _photoPath = path;
+          _clearPhoto = false;
+          _attachmentError = null;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _attachmentError = source == ImageSource.camera
+            ? 'No se pudo acceder a la cámara del dispositivo.'
+            : 'No se pudo acceder a la galería de imágenes.';
+      });
+    }
+  }
+
+  Future<void> _acquireLocation() async {
+    try {
+      if (widget.fetchLocation != null) {
+        final coords = await widget.fetchLocation!();
+        if (!mounted || coords == null) return;
+        setState(() {
+          _latitude = coords.latitude;
+          _longitude = coords.longitude;
+          _clearLocation = false;
+          _attachmentError = null;
+        });
+        return;
+      }
+
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!mounted) return;
+      if (!enabled) {
+        setState(
+          () => _attachmentError =
+              'Activa el servicio de GPS para adjuntar coordenadas.',
+        );
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (!mounted) return;
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (!mounted) return;
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        setState(
+          () => _attachmentError = 'Permiso de ubicación denegado; puedes guardar el reporte sin GPS.',
+        );
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _latitude = position.latitude;
+        _longitude = position.longitude;
+        _clearLocation = false;
+        _attachmentError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _attachmentError =
+            'Señal GPS no disponible; puedes continuar sin coordenadas.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Nuevo reporte' : 'Editar reporte'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _titleCtrl,
+                decoration: const InputDecoration(labelText: 'Título'),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Obligatorio' : null,
+              ),
+              TextFormField(
+                controller: _descriptionCtrl,
+                decoration: const InputDecoration(labelText: 'Descripción'),
+                maxLines: 3,
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Obligatorio' : null,
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: _category,
+                decoration: const InputDecoration(labelText: 'Categoría'),
+                items:
+                    const ['Infraestructura', 'Seguridad', 'Limpieza', 'Otro']
+                        .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                        .toList(),
+                onChanged: (v) => setState(() => _category = v ?? _category),
+              ),
+              const SizedBox(height: 12),
+              if (_photoPath != null &&
+                  !_clearPhoto &&
+                  File(_photoPath!).existsSync())
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Image.file(
+                    File(_photoPath!),
+                    height: 100,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _pickImage(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Cámara'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _pickImage(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_outlined),
+                    label: const Text('Galería'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _acquireLocation,
+                    icon: const Icon(Icons.my_location),
+                    label: Text(
+                      _latitude == null ? 'Ubicación GPS' : 'GPS listo',
+                    ),
+                  ),
+                  if (_photoPath != null && !_clearPhoto)
+                    IconButton(
+                      tooltip: 'Quitar foto',
+                      onPressed: () => setState(() {
+                        _photoPath = null;
+                        _clearPhoto = true;
+                      }),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  if (_latitude != null && !_clearLocation)
+                    IconButton(
+                      tooltip: 'Quitar GPS',
+                      onPressed: () => setState(() {
+                        _latitude = null;
+                        _longitude = null;
+                        _clearLocation = true;
+                      }),
+                      icon: const Icon(Icons.location_off_outlined),
+                    ),
+                ],
+              ),
+              if (_latitude != null && !_clearLocation)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Coordenadas: ${_latitude!.toStringAsFixed(5)}, ${_longitude!.toStringAsFixed(5)}',
+                  ),
+                ),
+              if (_attachmentError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _attachmentError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.pop<IncidentFormResult>(context, (
+                title: _titleCtrl.text,
+                description: _descriptionCtrl.text,
+                category: _category,
+                photoPath: _photoPath,
+                latitude: _latitude,
+                longitude: _longitude,
+                clearPhoto: _clearPhoto,
+                clearLocation: _clearLocation,
+              ));
+            }
+          },
+          child: const Text('Guardar'),
+        ),
+      ],
+    );
   }
 }

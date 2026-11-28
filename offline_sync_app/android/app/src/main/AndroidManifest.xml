@@ -4,9 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- HTTP en claro hacia el backend FastAPI local/LAN de desarrollo (Android 9+ lo bloquea por defecto). -->
     <application
-        android:usesCleartextTraffic="true"
         android:label="Reportes Offline"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
